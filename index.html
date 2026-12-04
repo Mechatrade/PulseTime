@@ -452,7 +452,7 @@
   <nav class="tabs">
     <button data-tab="clock" class="active">Time Clock</button>
     <button data-tab="schedule">Schedule</button>
-    <button data-tab="leave">Leave</button>
+    <button data-tab="leave">Leave Form</button>
     <button data-tab="team">Team</button>
     <button data-tab="reports">Reports</button>
   </nav>
@@ -573,8 +573,6 @@
           <div class="leaveHint" id="leaveDaysPreview">Pick your dates to see the number of working days.</div>
           <label for="leaveReason">Reason</label>
           <textarea class="leaveTextarea" id="leaveReason" rows="3" maxlength="500"></textarea>
-          <label for="leaveContact">Contact number while on leave (optional)</label>
-          <input type="text" id="leaveContact" maxlength="40">
           <div class="authError" id="leaveError" style="margin-bottom:10px;"></div>
           <button class="btnBrass" id="leaveSubmitBtn" type="button">Submit leave request</button>
         </div>
@@ -1053,6 +1051,8 @@ function applyRoleUI(){
   // Leave tab: staff get the form, admin gets approvals + the consolidated report.
   const staffView = document.getElementById('leaveStaffView');
   const adminView = document.getElementById('leaveAdminView');
+  const leaveTab = document.querySelector('nav.tabs button[data-tab="leave"]');
+  if(leaveTab) leaveTab.textContent = isAdmin ? 'Leave' : 'Leave Form';
   if(staffView) staffView.style.display = isAdmin ? 'none' : '';
   if(adminView) adminView.style.display = isAdmin ? '' : 'none';
   // if a staff account is currently sitting on a hidden tab, snap back to Time Clock
@@ -1111,7 +1111,7 @@ function attachListeners(){
     renderScheduleMonth();
   }, (err)=> toast('Schedule sync error: '+err.message));
 
-  // Leave requests hold personal details (reason, contact number), so staff
+  // Leave requests hold personal details (reason), so staff
   // only ever load their own; admin loads everyone's for approval + reports.
   const leavesQ = isAdmin
     ? query(collection(db,'tt_leaves'))
@@ -2004,7 +2004,6 @@ async function submitLeaveRequest(){
   const type = leaveTypeEl.value;
   const { start, end } = currentLeaveRange();
   const reason = document.getElementById('leaveReason').value.trim();
-  const contact = document.getElementById('leaveContact').value.trim();
   const halfDayPart = type === 'HD' ? document.getElementById('leaveHalfPart').value : null;
 
   if(!start || !end){ errEl.textContent = 'Please pick the date(s) for your leave.'; return; }
@@ -2033,7 +2032,7 @@ async function submitLeaveRequest(){
     batch.set(leaveRef, {
       ownerUid: currentUser.uid, ownerEmail: currentUser.email, ownerName,
       type, halfDayPart, startDate: start, endDate: end, dates, days,
-      reason, contact, status: 'pending', createdAt: serverTimestamp()
+      reason, status: 'pending', createdAt: serverTimestamp()
     });
     dates.forEach(d=>{
       batch.set(doc(db,'tt_schedule', `${d}_${currentUser.uid}`), {
@@ -2044,7 +2043,6 @@ async function submitLeaveRequest(){
     });
     await batch.commit();
     document.getElementById('leaveReason').value = '';
-    document.getElementById('leaveContact').value = '';
     leaveStartEl.value = ''; leaveEndEl.value = '';
     updateLeavePreview();
     toast('Leave request submitted — it now shows on the Schedule as Pending');
@@ -2133,7 +2131,6 @@ function renderLeaveApprovals(){
         <b>${escapeHtml(lv.ownerName || lv.ownerEmail || '—')}</b>
         <span>${leaveTypePill(lv)} &nbsp;${escapeHtml(leaveRangeLabel(lv))} · ${fmtDayCount(lv.days||0)} day${(lv.days||0)===1?'':'s'}</span>
         <span>Reason: ${escapeHtml(lv.reason||'—')}</span>
-        ${lv.contact ? `<span>Contact: ${escapeHtml(lv.contact)}</span>` : ''}
         <span>Filed ${escapeHtml(fmtTimestamp(lv.createdAt))}</span>
       </div>
       <div class="teamActions">
@@ -2249,13 +2246,13 @@ function downloadCSV(rows, filename){
 function exportLeaveDetailsCSV(){
   const filtered = getFilteredLeaves();
   if(!filtered.length){ toast('No leave requests to export for these filters'); return; }
-  const rows = [['Teammate','Email','Leave type','Half day part','From','To','Working days','Dates counted','Reason','Contact','Status','Filed on','Decided by','Decided on']];
+  const rows = [['Teammate','Email','Leave type','Half day part','From','To','Working days','Dates counted','Reason','Status','Filed on','Decided by','Decided on']];
   filtered.forEach(lv=>{
     rows.push([
       lv.ownerName || lv.ownerEmail || '', lv.ownerEmail || '',
       lv.type === 'HD' ? 'Half Day' : lv.type, lv.halfDayPart || '',
       lv.startDate || '', lv.endDate || '', fmtDayCount(lv.days||0), (lv.dates||[]).join('; '),
-      lv.reason || '', lv.contact || '', lv.status || '',
+      lv.reason || '', lv.status || '',
       fmtTimestamp(lv.createdAt), lv.decidedBy || '', fmtTimestamp(lv.decidedAt)
     ]);
   });
