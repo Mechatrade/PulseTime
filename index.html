@@ -70,6 +70,28 @@
     padding:18px 28px; border-bottom:1px solid #2E3A59;
     position:sticky; top:0; background:var(--ink); z-index:20;
   }
+  .bellWrap{ position:relative; }
+  .bellBtn{ position:relative; background:transparent; color:var(--text-light); padding:6px 8px; border-radius:6px; line-height:0; }
+  .bellBtn:hover{ color:var(--brass-bright); }
+  .bellBadge{
+    position:absolute; top:-2px; right:-2px; min-width:17px; height:17px; padding:0 4px;
+    border-radius:9px; background:var(--red); color:#fff; font-size:10px; font-weight:700;
+    line-height:17px; text-align:center; font-family:'Inter',sans-serif;
+  }
+  .bellMenu{
+    position:absolute; right:0; top:calc(100% + 8px); width:300px; z-index:50;
+    background:var(--slate); border:1px solid #3a4560; border-radius:var(--radius);
+    box-shadow:var(--shadow); padding:6px; line-height:1.3;
+  }
+  .bellMenu .bellTitle{ font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--text-muted); padding:8px 10px 6px; }
+  .bellMenu .bellItem{
+    display:flex; justify-content:space-between; align-items:center; gap:10px; width:100%;
+    background:transparent; color:var(--text-light); font-size:13px; text-align:left;
+    padding:10px; border-radius:6px;
+  }
+  .bellMenu .bellItem:hover{ background:rgba(184,147,74,0.12); }
+  .bellMenu .bellItem b{ background:var(--brass); color:var(--ink); border-radius:10px; padding:1px 8px; font-size:11px; }
+  .bellMenu .bellEmpty{ padding:14px 10px; font-size:13px; color:var(--text-muted); }
   .brand{ display:flex; align-items:center; gap:12px; }
   .brand .mark{
     width:34px;height:34px;border-radius:50%;
@@ -444,6 +466,13 @@
       </div>
     </div>
     <div class="topRight">
+      <div class="bellWrap" id="bellWrap" style="display:none;">
+        <button class="bellBtn" id="bellBtn" type="button" aria-label="Notifications">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span class="bellBadge" id="bellBadge" style="display:none;">0</span>
+        </button>
+        <div class="bellMenu" id="bellMenu" style="display:none;"></div>
+      </div>
       <span class="userChip" id="userChip"></span>
       <button class="signOutBtn" id="signOutBtn">Sign out</button>
     </div>
@@ -986,7 +1015,7 @@ onAuthStateChanged(auth, async (user)=>{
     if(unsubSchedule) unsubSchedule();
     if(unsubLeaves) unsubLeaves();
     if(unsubOwnUserDoc) unsubOwnUserDoc();
-    entries = []; isAdmin = false; userStatus = null; scheduleMap = {}; currentUserName = null; leaves = [];
+    entries = []; isAdmin = false; userStatus = null; scheduleMap = {}; currentUserName = null; leaves = []; teamMembers = []; renderBell();
   }
 });
 
@@ -1091,6 +1120,7 @@ function attachListeners(){
       teamMembers.sort((a,b)=> (a.email||'').localeCompare(b.email||''));
       renderTeam();
       populateReportStaffFilter();
+      renderBell();
     }, (err)=> toast('Team sync error: '+err.message));
   }
 
@@ -1109,6 +1139,7 @@ function attachListeners(){
       scheduleMap[data.date].push(data);
     });
     renderScheduleMonth();
+    renderBell();
   }, (err)=> toast('Schedule sync error: '+err.message));
 
   // Leave requests hold personal details (reason), so staff
@@ -1119,6 +1150,7 @@ function attachListeners(){
   unsubLeaves = onSnapshot(leavesQ, (snap)=>{
     leaves = snap.docs.map(d=>({id:d.id, ...d.data()}));
     renderLeaves();
+    renderBell();
   }, (err)=> toast('Leave sync error: '+err.message));
 }
 
@@ -2284,6 +2316,53 @@ document.getElementById('leaveRepClearBtn').addEventListener('click', ()=>{
 document.getElementById('leaveRepExportDetailsBtn').addEventListener('click', exportLeaveDetailsCSV);
 document.getElementById('leaveRepExportSummaryBtn').addEventListener('click', exportLeaveSummaryCSV);
 document.querySelector('nav.tabs button[data-tab="leave"]').addEventListener('click', renderLeaves);
+
+// ---------------- Admin notification bell ----------------
+// Counts everything waiting on an admin decision: new sign-ups, leave forms,
+// and plain schedule requests (RTO/WFH/OBS). Leave-linked calendar days are
+// not counted again, since they're approved with their leave form.
+let lastBellTotal = null;
+function renderBell(){
+  const wrap = document.getElementById('bellWrap');
+  if(!wrap) return;
+  if(!currentUser || !isAdmin){ wrap.style.display = 'none'; lastBellTotal = null; return; }
+  wrap.style.display = '';
+  const signups = teamMembers.filter(m=> m.status === 'pending').length;
+  const leavesN = leaves.filter(lv=> lv.status === 'pending').length;
+  const schedN = Object.values(scheduleMap).flat().filter(r=> r.status === 'pending' && !r.leaveId).length;
+  const total = signups + leavesN + schedN;
+
+  const badge = document.getElementById('bellBadge');
+  badge.textContent = total > 99 ? '99+' : String(total);
+  badge.style.display = total ? '' : 'none';
+
+  const items = [
+    { n: signups, tab: 'team', label: 'New sign-ups to approve' },
+    { n: leavesN, tab: 'leave', label: 'Leave requests' },
+    { n: schedN, tab: 'schedule', label: 'Schedule requests' }
+  ].filter(i=> i.n > 0);
+  document.getElementById('bellMenu').innerHTML =
+    '<div class="bellTitle">Waiting for your approval</div>' +
+    (items.length
+      ? items.map(i=> `<button class="bellItem" type="button" data-tab="${i.tab}"><span>${i.label}</span><b>${i.n}</b></button>`).join('')
+      : '<div class="bellEmpty">You\'re all caught up.</div>');
+
+  // heads-up toast when something new arrives (not on the first load)
+  if(lastBellTotal !== null && total > lastBellTotal) toast('New request waiting for approval');
+  lastBellTotal = total;
+}
+document.getElementById('bellBtn').addEventListener('click', (e)=>{
+  e.stopPropagation();
+  const m = document.getElementById('bellMenu');
+  m.style.display = m.style.display === 'none' ? 'block' : 'none';
+});
+document.getElementById('bellMenu').addEventListener('click', (e)=>{
+  const btn = e.target.closest('.bellItem');
+  if(!btn) return;
+  document.querySelector(`nav.tabs button[data-tab="${btn.dataset.tab}"]`).click();
+  document.getElementById('bellMenu').style.display = 'none';
+});
+document.addEventListener('click', ()=>{ document.getElementById('bellMenu').style.display = 'none'; });
 
 // ---------------- Utils ----------------
 function escapeHtml(str){
