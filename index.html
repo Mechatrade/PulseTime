@@ -280,6 +280,24 @@
   .breakdownTable td{ padding:8px 16px; border-bottom:1px solid #2c3652; }
   .breakdownTable tr:last-child td{ border-bottom:none; }
 
+  .statusPill.approved{ background:var(--green); color:#fff; }
+  .statusPill.denied{ background:var(--red); color:#fff; }
+  .leaveTextarea{
+    width:100%; padding:11px 12px; border-radius:6px; border:1px solid #cfc8b6;
+    background:#fbfaf6; color:var(--text-dark); font-size:14px; margin-bottom:16px;
+    font-family:'Inter',sans-serif; resize:vertical;
+  }
+  .leaveTextarea:focus{ outline:2px solid var(--brass); outline-offset:1px; }
+  .leaveHint{ font-size:12px; color:var(--text-muted); margin:-4px 0 14px; }
+  .leaveReasonCell{ max-width:260px; white-space:normal; word-break:break-word; color:var(--text-muted); font-size:12px; }
+  .leaveApprovalRow{
+    display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+    padding:12px 0; border-bottom:1px solid #2c3652;
+  }
+  .leaveApprovalRow:last-child{ border-bottom:none; }
+  .leaveApprovalInfo{ flex:1; min-width:220px; }
+  .leaveApprovalInfo b{ display:block; font-size:14px; margin-bottom:3px; }
+  .leaveApprovalInfo span{ display:block; font-size:12px; color:var(--text-muted); margin-top:2px; word-break:break-word; }
   .formRow{ display:flex; gap:10px; flex-wrap:wrap; margin-bottom:6px; }
   .formRow > div{ flex:1; min-width:140px; }
 
@@ -434,6 +452,7 @@
   <nav class="tabs">
     <button data-tab="clock" class="active">Time Clock</button>
     <button data-tab="schedule">Schedule</button>
+    <button data-tab="leave">Leave</button>
     <button data-tab="team">Team</button>
     <button data-tab="reports">Reports</button>
   </nav>
@@ -480,7 +499,7 @@
     <section class="panel" id="panel-schedule">
       <h2 class="sectionTitle">Team schedule</h2>
       <p class="sub" style="margin:-10px 0 18px; color:var(--text-muted); font-size:13px;">
-        Request RTO, WFH, OBS, VL, EL, SL, or Half Day for any day. Anyone can request the same day — admin reviews each request and decides who gets approved. Once a request is approved it's locked in for good.
+        Request RTO, WFH or OBS for any day — anyone can request the same day, and admin reviews each request. For VL, SL, EL or Half Day, fill in the form on the Leave tab; it shows here once submitted.
       </p>
       <div class="card" style="margin-bottom:18px;">
         <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
@@ -511,6 +530,132 @@
           <div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div>
         </div>
         <div class="scheduleMonthGrid" id="scheduleMonthGrid"></div>
+      </div>
+    </section>
+
+    <!-- ---------- LEAVE PANEL ---------- -->
+    <section class="panel" id="panel-leave">
+      <!-- Staff view: the leave form + their own requests -->
+      <div id="leaveStaffView">
+        <h2 class="sectionTitle">File a leave request</h2>
+        <p class="sub" style="margin:-10px 0 18px; color:var(--text-muted); font-size:13px;">
+          VL, SL, EL and Half Day can only be requested by filling in this form. Once you submit it, the leave shows on the Schedule calendar as Pending until admin approves it.
+        </p>
+        <div class="card">
+          <div class="formRow">
+            <div>
+              <label for="leaveType">Leave type</label>
+              <select id="leaveType">
+                <option value="VL">VL — Vacation Leave</option>
+                <option value="SL">SL — Sick Leave</option>
+                <option value="EL">EL — Emergency Leave</option>
+                <option value="HD">Half Day</option>
+              </select>
+            </div>
+            <div id="leaveHalfWrap" style="display:none;">
+              <label for="leaveHalfPart">Which half</label>
+              <select id="leaveHalfPart">
+                <option value="AM">Morning (AM)</option>
+                <option value="PM">Afternoon (PM)</option>
+              </select>
+            </div>
+          </div>
+          <div class="formRow">
+            <div>
+              <label for="leaveStart">From</label>
+              <input type="date" id="leaveStart">
+            </div>
+            <div id="leaveEndWrap">
+              <label for="leaveEnd">To</label>
+              <input type="date" id="leaveEnd">
+            </div>
+          </div>
+          <div class="leaveHint" id="leaveDaysPreview">Pick your dates to see the number of working days.</div>
+          <label for="leaveReason">Reason</label>
+          <textarea class="leaveTextarea" id="leaveReason" rows="3" maxlength="500"></textarea>
+          <label for="leaveContact">Contact number while on leave (optional)</label>
+          <input type="text" id="leaveContact" maxlength="40">
+          <div class="authError" id="leaveError" style="margin-bottom:10px;"></div>
+          <button class="btnBrass" id="leaveSubmitBtn" type="button">Submit leave request</button>
+        </div>
+
+        <h2 class="sectionTitle">My leave requests</h2>
+        <div class="card">
+          <table>
+            <thead><tr><th>Type</th><th>Dates</th><th>Days</th><th>Reason</th><th>Status</th><th></th></tr></thead>
+            <tbody id="leaveMineBody"></tbody>
+          </table>
+          <div class="emptyState" id="leaveMineEmpty" style="display:none;">You haven't filed any leave requests yet.</div>
+        </div>
+      </div>
+
+      <!-- Admin view: approvals + consolidated report -->
+      <div id="leaveAdminView" style="display:none;">
+        <h2 class="sectionTitle">Leave approvals</h2>
+        <div class="card">
+          <div id="leavePendingWrap"></div>
+          <div class="emptyState" id="leavePendingEmpty" style="display:none;">No leave requests waiting for approval.</div>
+        </div>
+
+        <h2 class="sectionTitle">Consolidated leave report</h2>
+        <div class="card" style="margin-bottom:24px;">
+          <div class="formRow">
+            <div>
+              <label for="leaveRepFrom">From</label>
+              <input type="date" id="leaveRepFrom">
+            </div>
+            <div>
+              <label for="leaveRepTo">To</label>
+              <input type="date" id="leaveRepTo">
+            </div>
+            <div>
+              <label for="leaveRepStaff">Team member</label>
+              <select id="leaveRepStaff"><option value="">Everyone</option></select>
+            </div>
+            <div>
+              <label for="leaveRepType">Leave type</label>
+              <select id="leaveRepType">
+                <option value="">All</option>
+                <option value="VL">VL</option>
+                <option value="SL">SL</option>
+                <option value="EL">EL</option>
+                <option value="HD">Half Day</option>
+              </select>
+            </div>
+            <div>
+              <label for="leaveRepStatus">Status</label>
+              <select id="leaveRepStatus">
+                <option value="approved">Approved</option>
+                <option value="pending">Pending</option>
+                <option value="denied">Denied</option>
+                <option value="">All</option>
+              </select>
+            </div>
+          </div>
+          <div style="display:flex; gap:10px; margin-top:6px; flex-wrap:wrap;">
+            <button class="btnBrass" id="leaveRepRunBtn" type="button">Apply filters</button>
+            <button class="miniBtn" id="leaveRepClearBtn" type="button" style="border:1px solid #3a4560; border-radius:6px;">Clear</button>
+            <button class="miniBtn" id="leaveRepExportSummaryBtn" type="button" style="border:1px solid var(--brass); color:var(--brass-bright); border-radius:6px; margin-left:auto;">Export summary CSV</button>
+            <button class="miniBtn" id="leaveRepExportDetailsBtn" type="button" style="border:1px solid var(--brass); color:var(--brass-bright); border-radius:6px;">Export details CSV</button>
+          </div>
+        </div>
+
+        <h2 class="sectionTitle">Leave days by teammate</h2>
+        <div class="card">
+          <table>
+            <thead><tr><th>Teammate</th><th>VL</th><th>SL</th><th>EL</th><th>Half Day</th><th>Total days</th></tr></thead>
+            <tbody id="leaveRepSummaryBody"></tbody>
+          </table>
+          <div class="emptyState" id="leaveRepEmpty" style="display:none;">No leave requests match these filters.</div>
+        </div>
+
+        <h2 class="sectionTitle">Details</h2>
+        <div class="card">
+          <table>
+            <thead><tr><th>Teammate</th><th>Type</th><th>Dates</th><th>Days</th><th>Reason</th><th>Status</th><th>Decided by</th></tr></thead>
+            <tbody id="leaveRepDetailBody"></tbody>
+          </table>
+        </div>
       </div>
     </section>
 
@@ -669,12 +814,16 @@ let isAdmin = false;    // resolved from tt_users/{uid} on login
 let userStatus = null;  // 'pending' | 'approved'
 let entries = [];       // {id, start, end, ownerUid, ownerEmail}
 let teamMembers = [];   // {id, email, role, status}
-let unsubEntries=null, unsubTeam=null, unsubSchedule=null;
+let unsubEntries=null, unsubTeam=null, unsubSchedule=null, unsubLeaves=null;
+let leaves = [];           // staff: their own leave requests; admin: everyone's
 let runningEntry = null; // this user's single active time-in entry, if any
 let elapsedTimer = null;
 let scheduleMap = {};      // dateStr ('YYYY-MM-DD', Manila) -> {workMode, ownerUid, ownerEmail}
 let scheduleMonth = null;  // Date representing the 1st of the month currently shown
 // Work-mode codes available when requesting a day on the Schedule calendar.
+// Leave modes can't be requested straight from the calendar — they have to
+// go through the form on the Leave tab, which creates the calendar entries.
+const LEAVE_CODES = ['VL','SL','EL','HD'];
 const SCHEDULE_MODES = [
   { code:'RTO', label:'RTO — Office' },
   { code:'WFH', label:'WFH — Home' },
@@ -837,8 +986,9 @@ onAuthStateChanged(auth, async (user)=>{
     if(unsubEntries) unsubEntries();
     if(unsubTeam) unsubTeam();
     if(unsubSchedule) unsubSchedule();
+    if(unsubLeaves) unsubLeaves();
     if(unsubOwnUserDoc) unsubOwnUserDoc();
-    entries = []; isAdmin = false; userStatus = null; scheduleMap = {}; currentUserName = null;
+    entries = []; isAdmin = false; userStatus = null; scheduleMap = {}; currentUserName = null; leaves = [];
   }
 });
 
@@ -900,6 +1050,11 @@ function applyRoleUI(){
   const reportsTab = document.querySelector('nav.tabs button[data-tab="reports"]');
   if(teamTab) teamTab.style.display = isAdmin ? '' : 'none';
   if(reportsTab) reportsTab.style.display = isAdmin ? '' : 'none';
+  // Leave tab: staff get the form, admin gets approvals + the consolidated report.
+  const staffView = document.getElementById('leaveStaffView');
+  const adminView = document.getElementById('leaveAdminView');
+  if(staffView) staffView.style.display = isAdmin ? 'none' : '';
+  if(adminView) adminView.style.display = isAdmin ? '' : 'none';
   // if a staff account is currently sitting on a hidden tab, snap back to Time Clock
   if(!isAdmin){
     const activeTab = document.querySelector('nav.tabs button.active');
@@ -955,6 +1110,16 @@ function attachListeners(){
     });
     renderScheduleMonth();
   }, (err)=> toast('Schedule sync error: '+err.message));
+
+  // Leave requests hold personal details (reason, contact number), so staff
+  // only ever load their own; admin loads everyone's for approval + reports.
+  const leavesQ = isAdmin
+    ? query(collection(db,'tt_leaves'))
+    : query(collection(db,'tt_leaves'), where('ownerUid','==',uid));
+  unsubLeaves = onSnapshot(leavesQ, (snap)=>{
+    leaves = snap.docs.map(d=>({id:d.id, ...d.data()}));
+    renderLeaves();
+  }, (err)=> toast('Leave sync error: '+err.message));
 }
 
 function populateReportStaffFilter(){
@@ -1560,10 +1725,13 @@ function renderScheduleMonth(){
         ${isApprovedReq ? '' : '<span class="statusPill pending">Pending</span>'}
         <div class="cellOwner">${escapeHtml(r.ownerName || r.ownerEmail || '—')}</div>
       `;
-      if(!isApprovedReq){
-        // Once a request is approved it's locked for good — no cancel/clear
-        // for anyone, owner or admin. Only a still-pending request can be
-        // withdrawn (by its owner) or denied (by admin).
+      if(!isApprovedReq && r.leaveId){
+        // Leave-form requests are approved / cancelled as a whole from the
+        // Leave tab, so one day can't get out of step with the rest.
+        rowHtml += `<div class="cellOwner">${isAdmin ? 'Approve in Leave tab' : (isMine ? 'Cancel in Leave tab' : 'Via leave form')}</div>`;
+      } else if(!isApprovedReq){
+        // Staff can withdraw their own still-pending request; admin can
+        // approve or deny it.
         if(isAdmin){
           rowHtml += `
             <div class="cellDecide">
@@ -1589,7 +1757,7 @@ function renderScheduleMonth(){
       innerHtml += `
         <div class="cellClaim">
           <select class="cellModeSelect" data-date="${dateStr}">
-            ${SCHEDULE_MODES.map(m=> `<option value="${m.code}">${escapeHtml(m.label)}</option>`).join('')}
+            ${SCHEDULE_MODES.filter(m=> !LEAVE_CODES.includes(m.code)).map(m=> `<option value="${m.code}">${escapeHtml(m.label)}</option>`).join('')}
           </select>
           <button data-action="claimDay" data-date="${dateStr}">+ Request</button>
         </div>
@@ -1744,6 +1912,381 @@ document.getElementById('scheduleTodayBtn').addEventListener('click', ()=>{
   renderScheduleMonth();
 });
 document.querySelector('nav.tabs button[data-tab="schedule"]').addEventListener('click', renderScheduleMonth);
+
+// ---------------- Leave requests (VL / SL / EL / Half Day) ----------------
+// Staff file a form on the Leave tab. Submitting it writes one tt_leaves doc
+// (the form details) plus one pending tt_schedule doc per working day, so the
+// leave shows on the calendar right away as Pending. Admin approves or denies
+// the whole leave at once: approving flips every linked calendar day to
+// approved; denying removes them. Weekends and Philippine holidays are not
+// counted as leave days. Leave modes can't be requested from the calendar.
+
+function isoToLocalDate(str){ const [y,m,d] = str.split('-').map(Number); return new Date(y, m-1, d); }
+function localDateToIso(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+function isWorkingDayIso(str){
+  const dow = isoToLocalDate(str).getDay();
+  return dow !== 0 && dow !== 6 && !PH_HOLIDAYS[str];
+}
+function leaveWorkingDates(startIso, endIso){
+  const out = [];
+  const cur = isoToLocalDate(startIso), end = isoToLocalDate(endIso);
+  while(cur <= end){
+    const s = localDateToIso(cur);
+    if(isWorkingDayIso(s)) out.push(s);
+    cur.setDate(cur.getDate()+1);
+  }
+  return out;
+}
+function leaveSpanDays(startIso, endIso){
+  return Math.round((isoToLocalDate(endIso) - isoToLocalDate(startIso)) / 86400000) + 1;
+}
+function fmtIsoShort(str){
+  return new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric'}).format(isoToLocalDate(str));
+}
+function leaveRangeLabel(lv){
+  return lv.startDate === lv.endDate ? fmtIsoShort(lv.startDate) : `${fmtIsoShort(lv.startDate)} – ${fmtIsoShort(lv.endDate)}`;
+}
+function leaveTypeText(lv){
+  return lv.type === 'HD' ? `Half Day${lv.halfDayPart ? ' ('+lv.halfDayPart+')' : ''}` : lv.type;
+}
+function leaveTypePill(lv){
+  return `<span class="modePill ${lv.type}">${escapeHtml(lv.type === 'HD' ? 'Half Day' : lv.type)}</span>${lv.type==='HD' && lv.halfDayPart ? ' <span style="font-size:11px; color:var(--text-muted);">'+escapeHtml(lv.halfDayPart)+'</span>' : ''}`;
+}
+function fmtDayCount(n){ return Number.isInteger(n) ? String(n) : n.toFixed(1); }
+function fmtTimestamp(ts){
+  if(!ts || !ts.toDate) return '';
+  return new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:MANILA_TZ}).format(ts.toDate());
+}
+function leaveStatusPill(status){
+  return `<span class="statusPill ${status}">${escapeHtml(status)}</span>`;
+}
+
+// ----- Staff: the form -----
+const leaveTypeEl = document.getElementById('leaveType');
+const leaveStartEl = document.getElementById('leaveStart');
+const leaveEndEl = document.getElementById('leaveEnd');
+
+function currentLeaveRange(){
+  const start = leaveStartEl.value;
+  const end = leaveTypeEl.value === 'HD' ? start : leaveEndEl.value;
+  return { start, end };
+}
+function updateLeavePreview(){
+  const preview = document.getElementById('leaveDaysPreview');
+  const { start, end } = currentLeaveRange();
+  if(!start || !end){ preview.textContent = 'Pick your dates to see the number of working days.'; return; }
+  if(end < start){ preview.textContent = 'The "To" date can\'t be before the "From" date.'; return; }
+  if(leaveSpanDays(start,end) > 60){ preview.textContent = 'A single leave request can cover at most 60 days.'; return; }
+  const count = leaveWorkingDates(start,end).length;
+  const days = leaveTypeEl.value === 'HD' ? (count ? 0.5 : 0) : count;
+  preview.textContent = days
+    ? `${fmtDayCount(days)} working day${days===1?'':'s'} — weekends and Philippine holidays aren't counted.`
+    : 'No working days in that range (weekends and Philippine holidays aren\'t counted).';
+}
+function syncLeaveForm(){
+  const isHD = leaveTypeEl.value === 'HD';
+  document.getElementById('leaveHalfWrap').style.display = isHD ? 'block' : 'none';
+  document.getElementById('leaveEndWrap').style.display = isHD ? 'none' : 'block';
+  updateLeavePreview();
+}
+leaveTypeEl.addEventListener('change', syncLeaveForm);
+leaveStartEl.addEventListener('change', ()=>{
+  // keep "To" from sitting before "From"
+  if(leaveEndEl.value && leaveEndEl.value < leaveStartEl.value) leaveEndEl.value = leaveStartEl.value;
+  if(!leaveEndEl.value) leaveEndEl.value = leaveStartEl.value;
+  updateLeavePreview();
+});
+leaveEndEl.addEventListener('change', updateLeavePreview);
+
+async function submitLeaveRequest(){
+  const errEl = document.getElementById('leaveError');
+  errEl.textContent = '';
+  const type = leaveTypeEl.value;
+  const { start, end } = currentLeaveRange();
+  const reason = document.getElementById('leaveReason').value.trim();
+  const contact = document.getElementById('leaveContact').value.trim();
+  const halfDayPart = type === 'HD' ? document.getElementById('leaveHalfPart').value : null;
+
+  if(!start || !end){ errEl.textContent = 'Please pick the date(s) for your leave.'; return; }
+  if(end < start){ errEl.textContent = 'The "To" date can\'t be before the "From" date.'; return; }
+  if(leaveSpanDays(start,end) > 60){ errEl.textContent = 'A single leave request can cover at most 60 days.'; return; }
+  if(!reason){ errEl.textContent = 'Please give a reason for your leave.'; return; }
+
+  const dates = leaveWorkingDates(start,end);
+  if(!dates.length){ errEl.textContent = 'There are no working days in that range — weekends and Philippine holidays aren\'t counted.'; return; }
+
+  // One request per person per day on the calendar: if any of these days
+  // already has one of yours, ask them to clear it first.
+  const clash = dates.find(d=> (scheduleMap[d]||[]).some(r=> r.ownerUid === currentUser.uid));
+  if(clash){
+    errEl.textContent = `You already have a schedule request on ${fmtIsoShort(clash)}. Withdraw it on the Schedule tab first, or pick different dates.`;
+    return;
+  }
+
+  const days = type === 'HD' ? 0.5 : dates.length;
+  const ownerName = currentUserName || currentUser.email;
+  const btn = document.getElementById('leaveSubmitBtn');
+  btn.disabled = true;
+  try{
+    const leaveRef = doc(collection(db,'tt_leaves'));
+    const batch = writeBatch(db);
+    batch.set(leaveRef, {
+      ownerUid: currentUser.uid, ownerEmail: currentUser.email, ownerName,
+      type, halfDayPart, startDate: start, endDate: end, dates, days,
+      reason, contact, status: 'pending', createdAt: serverTimestamp()
+    });
+    dates.forEach(d=>{
+      batch.set(doc(db,'tt_schedule', `${d}_${currentUser.uid}`), {
+        date: d, workMode: type,
+        ownerUid: currentUser.uid, ownerEmail: currentUser.email, ownerName,
+        status: 'pending', leaveId: leaveRef.id, createdAt: serverTimestamp()
+      });
+    });
+    await batch.commit();
+    document.getElementById('leaveReason').value = '';
+    document.getElementById('leaveContact').value = '';
+    leaveStartEl.value = ''; leaveEndEl.value = '';
+    updateLeavePreview();
+    toast('Leave request submitted — it now shows on the Schedule as Pending');
+  }catch(err){
+    errEl.textContent = 'Could not submit: ' + err.message;
+  }finally{
+    btn.disabled = false;
+  }
+}
+document.getElementById('leaveSubmitBtn').addEventListener('click', submitLeaveRequest);
+
+// The calendar days that belong to one leave request (looked up by leaveId).
+function scheduleDocsForLeave(leaveId){
+  return Object.values(scheduleMap).flat().filter(r=> r.leaveId === leaveId);
+}
+
+// Staff withdraws their own still-pending leave (form + its calendar days).
+async function cancelLeaveRequest(leaveId){
+  if(!confirm('Cancel this leave request? It will also be removed from the calendar.')) return;
+  try{
+    const batch = writeBatch(db);
+    scheduleDocsForLeave(leaveId).forEach(r=> batch.delete(doc(db,'tt_schedule', r.id)));
+    batch.delete(doc(db,'tt_leaves', leaveId));
+    await batch.commit();
+    toast('Leave request cancelled');
+  }catch(err){ toast('Could not cancel: '+err.message); }
+}
+
+// Admin approves or denies a whole leave request.
+async function decideLeave(leaveId, approve){
+  try{
+    const batch = writeBatch(db);
+    batch.update(doc(db,'tt_leaves', leaveId), {
+      status: approve ? 'approved' : 'denied',
+      decidedBy: currentUserName || currentUser.email,
+      decidedByEmail: currentUser.email,
+      decidedAt: serverTimestamp()
+    });
+    scheduleDocsForLeave(leaveId).forEach(r=>{
+      const ref = doc(db,'tt_schedule', r.id);
+      if(approve) batch.update(ref, { status:'approved', decidedBy: currentUser.email, decidedAt: serverTimestamp() });
+      else batch.delete(ref);
+    });
+    await batch.commit();
+    toast(approve ? 'Leave approved' : 'Leave denied');
+  }catch(err){ toast('Could not update that leave: '+err.message); }
+}
+
+// ----- Rendering -----
+function renderLeaves(){
+  if(!currentUser) return;
+  if(isAdmin){ renderLeaveApprovals(); renderLeaveReport(); }
+  else renderMyLeaves();
+}
+
+function renderMyLeaves(){
+  const body = document.getElementById('leaveMineBody');
+  const empty = document.getElementById('leaveMineEmpty');
+  if(!body) return;
+  const mine = leaves.slice().sort((a,b)=> (b.startDate||'').localeCompare(a.startDate||''));
+  empty.style.display = mine.length ? 'none' : 'block';
+  body.innerHTML = mine.map(lv=>`
+    <tr>
+      <td>${leaveTypePill(lv)}</td>
+      <td>${escapeHtml(leaveRangeLabel(lv))}</td>
+      <td class="mono">${fmtDayCount(lv.days||0)}</td>
+      <td class="leaveReasonCell">${escapeHtml(lv.reason||'')}</td>
+      <td>${leaveStatusPill(lv.status||'pending')}</td>
+      <td>${lv.status==='pending' ? `<button class="miniBtn" data-action="cancelLeave" data-id="${lv.id}">Cancel</button>` : ''}</td>
+    </tr>`).join('');
+  body.querySelectorAll('[data-action="cancelLeave"]').forEach(btn=>{
+    btn.addEventListener('click', ()=> cancelLeaveRequest(btn.dataset.id));
+  });
+}
+
+function renderLeaveApprovals(){
+  const wrap = document.getElementById('leavePendingWrap');
+  const empty = document.getElementById('leavePendingEmpty');
+  if(!wrap) return;
+  const pending = leaves.filter(lv=> lv.status === 'pending')
+    .sort((a,b)=> (a.startDate||'').localeCompare(b.startDate||''));
+  empty.style.display = pending.length ? 'none' : 'block';
+  wrap.innerHTML = pending.map(lv=>`
+    <div class="leaveApprovalRow">
+      <div class="leaveApprovalInfo">
+        <b>${escapeHtml(lv.ownerName || lv.ownerEmail || '—')}</b>
+        <span>${leaveTypePill(lv)} &nbsp;${escapeHtml(leaveRangeLabel(lv))} · ${fmtDayCount(lv.days||0)} day${(lv.days||0)===1?'':'s'}</span>
+        <span>Reason: ${escapeHtml(lv.reason||'—')}</span>
+        ${lv.contact ? `<span>Contact: ${escapeHtml(lv.contact)}</span>` : ''}
+        <span>Filed ${escapeHtml(fmtTimestamp(lv.createdAt))}</span>
+      </div>
+      <div class="teamActions">
+        <button class="approveBtn" data-action="approveLeave" data-id="${lv.id}">Approve</button>
+        <button class="denyBtn" data-action="denyLeave" data-id="${lv.id}">Deny</button>
+      </div>
+    </div>`).join('');
+  wrap.querySelectorAll('[data-action="approveLeave"]').forEach(btn=>{
+    btn.addEventListener('click', ()=> decideLeave(btn.dataset.id, true));
+  });
+  wrap.querySelectorAll('[data-action="denyLeave"]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      if(confirm('Deny this leave request? Its calendar days will be removed.')) decideLeave(btn.dataset.id, false);
+    });
+  });
+}
+
+// ----- Admin: consolidated report -----
+function populateLeaveStaffFilter(){
+  const sel = document.getElementById('leaveRepStaff');
+  if(!sel) return;
+  const prev = sel.value;
+  const people = {};
+  leaves.forEach(lv=>{ if(lv.ownerUid) people[lv.ownerUid] = lv.ownerName || lv.ownerEmail || lv.ownerUid; });
+  sel.innerHTML = '<option value="">Everyone</option>' +
+    Object.entries(people).sort((a,b)=> a[1].localeCompare(b[1]))
+      .map(([uid,name])=> `<option value="${escapeHtml(uid)}">${escapeHtml(name)}</option>`).join('');
+  sel.value = people[prev] ? prev : '';
+}
+
+function getFilteredLeaves(){
+  const from = document.getElementById('leaveRepFrom').value;
+  const to = document.getElementById('leaveRepTo').value;
+  const staff = document.getElementById('leaveRepStaff').value;
+  const type = document.getElementById('leaveRepType').value;
+  const status = document.getElementById('leaveRepStatus').value;
+  return leaves.filter(lv=>{
+    if(staff && lv.ownerUid !== staff) return false;
+    if(type && lv.type !== type) return false;
+    if(status && lv.status !== status) return false;
+    // overlap with the chosen date range
+    if(from && (lv.endDate || '') < from) return false;
+    if(to && (lv.startDate || '') > to) return false;
+    return true;
+  }).sort((a,b)=> (a.startDate||'').localeCompare(b.startDate||''));
+}
+
+function buildLeaveSummary(filtered){
+  const byPerson = {};
+  filtered.forEach(lv=>{
+    const key = lv.ownerUid || lv.ownerEmail || 'unknown';
+    if(!byPerson[key]) byPerson[key] = { name: lv.ownerName || lv.ownerEmail || 'Unknown', email: lv.ownerEmail||'', VL:0, SL:0, EL:0, HD:0, total:0 };
+    const d = lv.days || 0;
+    if(byPerson[key][lv.type] != null) byPerson[key][lv.type] += d;
+    byPerson[key].total += d;
+  });
+  return Object.values(byPerson).sort((a,b)=> a.name.localeCompare(b.name));
+}
+
+function renderLeaveReport(){
+  const sumBody = document.getElementById('leaveRepSummaryBody');
+  if(!sumBody) return;
+  populateLeaveStaffFilter();
+  const filtered = getFilteredLeaves();
+  const summary = buildLeaveSummary(filtered);
+  document.getElementById('leaveRepEmpty').style.display = filtered.length ? 'none' : 'block';
+
+  const totals = { VL:0, SL:0, EL:0, HD:0, total:0 };
+  summary.forEach(p=>{ ['VL','SL','EL','HD','total'].forEach(k=> totals[k] += p[k]); });
+  sumBody.innerHTML = summary.map(p=>`
+    <tr>
+      <td>${escapeHtml(p.name)}</td>
+      <td class="mono">${fmtDayCount(p.VL)}</td><td class="mono">${fmtDayCount(p.SL)}</td>
+      <td class="mono">${fmtDayCount(p.EL)}</td><td class="mono">${fmtDayCount(p.HD)}</td>
+      <td class="durationCell">${fmtDayCount(p.total)}</td>
+    </tr>`).join('') + (summary.length ? `
+    <tr>
+      <td><b>Total</b></td>
+      <td class="mono">${fmtDayCount(totals.VL)}</td><td class="mono">${fmtDayCount(totals.SL)}</td>
+      <td class="mono">${fmtDayCount(totals.EL)}</td><td class="mono">${fmtDayCount(totals.HD)}</td>
+      <td class="durationCell">${fmtDayCount(totals.total)}</td>
+    </tr>` : '');
+
+  document.getElementById('leaveRepDetailBody').innerHTML = filtered.map(lv=>`
+    <tr>
+      <td>${escapeHtml(lv.ownerName || lv.ownerEmail || '—')}</td>
+      <td>${leaveTypePill(lv)}</td>
+      <td>${escapeHtml(leaveRangeLabel(lv))}</td>
+      <td class="mono">${fmtDayCount(lv.days||0)}</td>
+      <td class="leaveReasonCell">${escapeHtml(lv.reason||'')}</td>
+      <td>${leaveStatusPill(lv.status||'pending')}</td>
+      <td style="font-size:12px; color:var(--text-muted);">${escapeHtml(lv.decidedBy||'')}</td>
+    </tr>`).join('');
+}
+
+function downloadCSV(rows, filename){
+  const csv = rows.map(r=> r.map(cell=>{
+    let s = String(cell == null ? '' : cell);
+    // stop spreadsheet apps from running free text like "=SUM(...)" as a formula
+    if(/^[=+\-@]/.test(s)) s = "'" + s;
+    s = s.replace(/"/g,'""');
+    return /[",\n]/.test(s) ? `"${s}"` : s;
+  }).join(',')).join('\n');
+  const blob = new Blob([csv], { type:'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  toast('CSV downloaded');
+}
+
+function exportLeaveDetailsCSV(){
+  const filtered = getFilteredLeaves();
+  if(!filtered.length){ toast('No leave requests to export for these filters'); return; }
+  const rows = [['Teammate','Email','Leave type','Half day part','From','To','Working days','Dates counted','Reason','Contact','Status','Filed on','Decided by','Decided on']];
+  filtered.forEach(lv=>{
+    rows.push([
+      lv.ownerName || lv.ownerEmail || '', lv.ownerEmail || '',
+      lv.type === 'HD' ? 'Half Day' : lv.type, lv.halfDayPart || '',
+      lv.startDate || '', lv.endDate || '', fmtDayCount(lv.days||0), (lv.dates||[]).join('; '),
+      lv.reason || '', lv.contact || '', lv.status || '',
+      fmtTimestamp(lv.createdAt), lv.decidedBy || '', fmtTimestamp(lv.decidedAt)
+    ]);
+  });
+  downloadCSV(rows, `mechatrade-leave-details-${new Date().toISOString().slice(0,10)}.csv`);
+}
+
+function exportLeaveSummaryCSV(){
+  const filtered = getFilteredLeaves();
+  if(!filtered.length){ toast('No leave requests to export for these filters'); return; }
+  const rows = [['Teammate','Email','VL days','SL days','EL days','Half Day days','Total days']];
+  buildLeaveSummary(filtered).forEach(p=>{
+    rows.push([p.name, p.email, fmtDayCount(p.VL), fmtDayCount(p.SL), fmtDayCount(p.EL), fmtDayCount(p.HD), fmtDayCount(p.total)]);
+  });
+  downloadCSV(rows, `mechatrade-leave-summary-${new Date().toISOString().slice(0,10)}.csv`);
+}
+
+document.getElementById('leaveRepRunBtn').addEventListener('click', renderLeaveReport);
+['leaveRepFrom','leaveRepTo','leaveRepStaff','leaveRepType','leaveRepStatus'].forEach(id=>{
+  document.getElementById(id).addEventListener('change', renderLeaveReport);
+});
+document.getElementById('leaveRepClearBtn').addEventListener('click', ()=>{
+  document.getElementById('leaveRepFrom').value = '';
+  document.getElementById('leaveRepTo').value = '';
+  document.getElementById('leaveRepStaff').value = '';
+  document.getElementById('leaveRepType').value = '';
+  document.getElementById('leaveRepStatus').value = 'approved';
+  renderLeaveReport();
+});
+document.getElementById('leaveRepExportDetailsBtn').addEventListener('click', exportLeaveDetailsCSV);
+document.getElementById('leaveRepExportSummaryBtn').addEventListener('click', exportLeaveSummaryCSV);
+document.querySelector('nav.tabs button[data-tab="leave"]').addEventListener('click', renderLeaves);
 
 // ---------------- Utils ----------------
 function escapeHtml(str){
